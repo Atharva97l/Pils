@@ -1,0 +1,22 @@
+[project]
+name = "pils"
+version = "0.1.0"
+description = "Personalized Intelligence Learning System API"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "alembic>=1.14",
+    "fastapi>=0.115",
+    "groq>=0.13",
+    "psycopg[binary]>=3.2",
+    "pyjwt[crypto]>=2.10",
+    "pgvector>=0.4",
+    "pydantic-settings>=2.7",
+    "python-dotenv>=1.2.4",
+    "sqlalchemy>=2.0",
+    "supabase>=2.0",
+    "uvicorn[standard]>=0.34",
+]
+
+[tool.uv]
+package = false
