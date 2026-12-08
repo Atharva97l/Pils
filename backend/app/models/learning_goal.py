@@ -3,10 +3,22 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, Date, DateTime, ForeignKey, Index, String, Text, Uuid, func
+from sqlalchemy import CheckConstraint, Column, Date, DateTime, ForeignKey, Index, String, Table, Text, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
+
+
+# Supabase owns auth.users outside this application's migrations. Register its
+# referenced key in the metadata so SQLAlchemy can resolve the FK during flush,
+# while keeping Alembic from treating this external table as app-owned.
+Table(
+    "users",
+    Base.metadata,
+    Column("id", Uuid(as_uuid=True), primary_key=True),
+    schema="auth",
+    info={"skip_autogenerate": True},
+)
 
 
 class LearningGoal(Base):
