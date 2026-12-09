@@ -13,6 +13,13 @@ from app.database.base import Base
 from app.models.learning_goal import LearningGoal  # noqa: F401
 from app.models.learner_profile import LearnerProfile  # noqa: F401
 from app.models.learning_session import LearningSession  # noqa: F401
+from app.models.learner_knowledge_observation import LearnerKnowledgeObservation  # noqa: F401
+from app.models.companion_oauth import (  # noqa: F401
+    CompanionAuthorizationCode,
+    CompanionAuthorizationRequest,
+    CompanionOAuthClient,
+    CompanionOAuthToken,
+)
 from app.database.connection import engine
 
 config = context.config

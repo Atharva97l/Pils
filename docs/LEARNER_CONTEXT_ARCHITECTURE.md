@@ -1,8 +1,8 @@
 # PILS Learner Context Engine
 
-**Status:** Architecture proposal with V0.1 learner context and Groq study assistant implemented (updated December 9, 2026)
+**Status:** V0.1 learner context, Groq study assistant, and PILS Companion MCP implemented (updated December 9, 2026)
 **Demo target:** December 11, 2026
-**Scope:** Architecture only; no application or database changes are made by this document.
+**Scope:** Architecture and current implementation map for the learner context engine.
 
 ## 1. Current implementation
 
@@ -13,7 +13,8 @@ PILS already has the foundations this design should extend:
 - **Persistence:** SQLAlchemy models share `Base`; migrations live under `backend/migrations`. `auth.users` is Supabase-managed and represented in SQLAlchemy metadata only to resolve the foreign key; Alembic excludes that external table.
 - **Application shape:** FastAPI routers call service functions, which use SQLAlchemy sessions. The React app calls the API with the active Supabase access token.
 - **Implemented in V0.1:** Learner Profiles (`backend/app/api/learner.py` and `backend/app/services/learner_profiles.py`), Learning Goals (`backend/app/api/goals.py`), Learning History (`backend/app/api/learning.py` and `backend/app/services/learning_history.py`), bounded context retrieval (`backend/app/api/context.py` and `backend/app/services/context.py`), and a context-aware study assistant (`backend/app/api/assistant.py` and `backend/app/services/assistant.py`). These use verified Supabase JWT identity and owner-scoped SQLAlchemy queries. The React app includes Profile, Goals, History, Context Preview, and Assistant workspaces.
-- **Still proposed/deferred:** Knowledge observations and review, RAG ingestion, embedding generation and semantic retrieval, additional provider adapters, agents, workflows, scheduling, and MCP. Groq is the active LLM provider; pgvector is enabled but there is no embedding table or semantic search path.
+- **Implemented in Task 05:** PILS Companion exposes bounded context retrieval and explicit learning-summary capture over Streamable HTTP MCP. `learner_knowledge_observations` keeps append-only, evidence-backed proficiency estimates linked to their source session. MCP users authorize with per-user OAuth 2.1 / PKCE tokens; REST Supabase JWT authentication is unchanged.
+- **Still proposed/deferred:** Observation review/correction UI, RAG ingestion, embedding generation and semantic retrieval, additional provider adapters, agents, workflows, and scheduling. Groq is the active LLM provider; pgvector is enabled but there is no embedding table or semantic search path.
 
 The design below retains this modular shape. It does not add an agent framework, a second identity system, or a second goals store.
 
@@ -37,7 +38,7 @@ flowchart LR
     Packet --> Providers[ LLM provider adapters ]
     Providers --> Host[ Host models: ChatGPT, Gemini, others ]
     Providers --> Standalone[ PILS background agents ]
-    MCP[MCP tools, future] -. calls same services .-> Services
+    MCP[MCP get context / save summary] -->|OAuth 2.1 user identity| Services
     Scheduler[Scheduler, future] -. scoped job per learner .-> Services
     Standalone -. proposes observations .-> Services
     Services -. user review and corrections .-> Learner
@@ -62,6 +63,8 @@ All PILS-owned records use UUID primary keys, `created_at`/`updated_at` timestam
 | --- | --- | --- | --- |
 | `learner_profiles` (implemented) | One editable profile per learner: `user_id` primary key, optional `background`, optional `experience_level`, a validated `preferences` JSON object, timestamps. Preferences should describe user-stated choices such as pace, explanation depth, preferred formats, or accessibility needs. | `user_id` is both PK and FK to `auth.users.id` with cascade delete. Check `experience_level` against supported values. Validate JSON keys and value shapes in Pydantic; do not accept arbitrary unbounded JSON. | Stores relatively stable, explicit profile data without copying Supabase identity or duplicating goals. Interests and objectives that change over time belong in goals or observations. |
 | `learning_sessions` (implemented) | A learning event: `id`, `user_id`, title, `started_at`, optional `ended_at`, summary, notes, source (`manual` or trusted server-side `PILS`), timestamps. | FK to `auth.users`; check end time is not before start, source is supported, and summary/notes meet size limits. Index `(user_id, started_at)` and `(user_id, source, started_at)` for scoped recent retrieval. | Provides an auditable timeline of what the learner says they studied or what an authorized PILS feature recorded. It is not itself proof of mastery. |
+| `learner_knowledge_observations` (implemented) | Append-only evidence about a topic: level, bounded confidence, concise evidence, evidence type, source (`chatgpt` or `user`), source session, observation and audit timestamps. | FK to `auth.users`; composite owner/session FK to `(learning_sessions.user_id, learning_sessions.id)`. Checks constrain level, evidence type, source, and confidence. Indexes cover `(user_id, topic, observed_at)`, `(user_id, observed_at)`, and `(user_id, source_session_id)`. | Preserves assessment history without overwriting earlier evidence; distinguishes assistant introduction/discussion from independent learner explanation or problem solving. |
+| `companion_oauth_clients`, `companion_authorization_requests`, `companion_authorization_codes`, `companion_oauth_tokens` (implemented) | DCR client metadata, short-lived consent requests/codes, and per-user access/refresh token hashes with scopes, resource, expiry, revocation, and last-use time. | Tokens and codes reference `auth.users`; random code/token values are returned once and only SHA-256 hashes are persisted. MCP tool queries derive owner from verified OAuth token subject. | Authenticates each external MCP client without sharing a global credential or exposing Supabase service credentials. |
 | `learner_context_items` (proposed) | Structured facts and observations: `id`, `user_id`, `kind`, `subject`, `value` (bounded JSONB), `source_kind`, optional `source_session_id`, source detail/reference, `confidence`, `review_state`, `observed_at`, optional `valid_until`, optional `supersedes_id`, timestamps. Example kinds include `interest`, `preference`, `topic_studied`, `strength`, `knowledge_gap`, `project`, and `learning_fact`. | FK to `auth.users`; optional session FK and self-FK for supersession. Add unique `(user_id, id)` for owner-safe composite references from derived tables. Check confidence is in `[0,1]`; constrain source and review-state values. Index `(user_id, review_state, observed_at DESC)` and `(user_id, kind, subject)`. Service code verifies that any referenced session or superseded item belongs to the same user. | Preserves provenance and change history for information that does not fit a fixed profile field or a goal. It distinguishes explicit, observed, and inferred information rather than flattening them into “facts.” |
 | `learner_context_embeddings` (Stage B) | Derived semantic representation: `context_item_id`, `user_id`, model identifier, content hash, `vector(384)`, and `created_at`. Recompute when source text changes. | Composite FK `(user_id, context_item_id)` to a unique `(user_id, id)` on `learner_context_items`, `ON DELETE CASCADE`; unique `(context_item_id, model)`. B-tree on `user_id`; HNSW cosine index on the vector when volume warrants it. | Enables semantic retrieval without replacing canonical facts or storing duplicate history as vectors. User ID is present so every vector query can filter by tenant. |
 
@@ -108,6 +111,7 @@ Use a provider-neutral structure such as:
   "profile": { "experience_level": "beginner", "preferences": { "pace": "short sessions" } },
   "active_goals": [{ "id": "…", "title": "…", "target_date": null }],
   "recent_learning": [{ "source_id": "…", "summary": "…", "observed_at": "…" }],
+  "knowledge_observations": [{ "source_id": "…", "topic": "…", "evidence_type": "learner_explained_independently", "confidence": 0.8 }],
   "confirmed_context": [{ "source_id": "…", "kind": "preference", "value": "…", "source_kind": "explicit_user" }],
   "proposed_observations": []
 }
@@ -126,7 +130,7 @@ All routes require the existing Supabase bearer token. The server obtains `user_
 | Record session | `POST /api/learning/sessions` | Save learner-provided or authorized activity data; source is validated and server-controlled where applicable. |
 | Read session history | `GET /api/learning/sessions?limit=…&before=…` | Paginate using `(user_id, started_at)`; cap the page size. |
 | Read one session | `GET /api/learning/sessions/{session_id}` | Query by both `session_id` and authenticated `user_id`; return 404 for another user's row. |
-| Record observation | `POST /api/context/observations` | Accept explicit observations or proposals, with source, evidence, and confidence fields. AI-created items must be proposed. |
+| Record observation | PILS Companion `save_learning_summary` | Persists validated evidence linked to a saved learning session. Independent evidence is distinguished from introduction/discussion; assistant-only explanation cannot support mastery. |
 | Review/correct observation | `PATCH /api/context/observations/{id}/review` and `POST /api/context/observations/{id}/corrections` | Confirm/reject or append a superseding correction. Check ownership in every operation. |
 | Retrieve context | `POST /api/context/retrieve` | Accept task/purpose, requested sections, and budget; return a compact, provenance-bearing packet for this user. |
 | Semantic search (Stage B) | `POST /api/context/search` | Search only eligible items for the authenticated user, optionally combining structured filters and vector similarity. |
@@ -139,7 +143,7 @@ Put profile, session, observation, and retrieval behavior in services, with narr
 
 - **Host-model integrations:** ChatGPT, Gemini, or another host requests a context packet for a user-approved task. PILS returns only the scoped packet; the host remains responsible for its own generation. Future adapters should use an explicit delegated user grant and narrowly scoped access.
 - **Standalone/background agents:** A future agent receives a user-scoped job identity, asks `ContextService` for a bounded packet, and submits proposed observations through `ObservationService`. It does not connect directly to PostgreSQL or get a global bypass token.
-- **Future MCP:** MCP tools should wrap these same services, for example `get_learner_context`, `list_learning_sessions`, `record_learning_session`, `propose_observation`, and `review_observation`. MCP is a transport/interface, not a second source of business logic. Authenticate each connection and bind every call to one verified/delegated user.
+- **PILS Companion MCP:** `get_learner_context` and `save_learning_summary` call the existing ContextService and learning-history service. MCP is a transport/interface, not a second source of business logic. OAuth 2.1/PKCE binds each token to the user who approved it; tool arguments never select an owner.
 - **Scheduled jobs:** A scheduler stores a job and owner, then invokes the same services in a per-user execution context. Do not add a scheduler or autonomous workflow to the December 11 demo.
 
 ## 6. Security and ownership
@@ -156,18 +160,18 @@ Put profile, session, observation, and retrieval behavior in services, with narr
 
 ### A. Minimum viable learner context
 
-Aim for one end-to-end demonstration: edit learner preferences, record a session, and preview the compact context assembled from the profile, existing active goals, and recent sessions. No LLM needs to be called for the context engine to be useful and testable. The profile, goals, sessions, and context preview slices are implemented; the test suite and migration verify the backend ownership and persistence paths. Run the full signed-in demo flow before presenting.
+Aim for one end-to-end demonstration: edit learner preferences, record a session, preview the compact context assembled from the profile, existing active goals, recent sessions and evidence observations, then connect ChatGPT to retrieve context and save a summary only on explicit request. The profile, goals, sessions, context preview, Groq assistant and two-tool PILS Companion slices are implemented; the test suite and migrations verify backend ownership and persistence. Run the full signed-in flow before presenting.
 
 | When | Slice | Deliverable |
 | --- | --- | --- |
 | Dec 8 | Profile foundation | Implemented: additive `learner_profiles` migration, SQLAlchemy model, Pydantic schemas, owner-scoped endpoints, React editor, and regression tests. |
-| Dec 9 | Learning history | Implemented: additive `learning_sessions` migration, owner-scoped CRUD/pagination API, React workspace, and transaction-scoped PostgreSQL tests. |
-| Dec 10 | Context assembly | Implemented: deterministic `ContextService` and `POST /api/context/retrieve` select profile, active goals from the existing goal table, and bounded recent sessions; Context Preview displays the actual response and sources. |
-| Dec 11 | Demo hardening | Remaining: run the full interactive flow with learner-provided demo data, confirm OAuth persistence in the target browser, review local credentials/environment warnings, and prepare a clean demo workspace. No background workers or vector model calls. |
+| Dec 9 | Learning history and PILS Companion | Implemented: additive session/observation/OAuth migration, owner-scoped service calls, Streamable HTTP MCP tools, OAuth 2.1/PKCE consent and revocation, integration settings, and transaction-scoped persistence tests. |
+| Dec 10 | Context assembly | Implemented: deterministic `ContextService` selects profile, active goals from the existing goal table, bounded recent sessions and knowledge observations; Context Preview displays the actual response and sources. |
+| Dec 11 | Demo hardening | Remaining: run the interactive ChatGPT connection against the deployed HTTPS endpoint or supported tunnel if account permissions allow; then verify retrieve/save in the intended workspace and prepare learner-provided demo content. No background workers or vector model calls. |
 
-If time slips, ship profile + existing goals + context preview first and defer session editing. A small, verifiable packet is more useful than an unfinished agent.
+If time slips, demo the existing profile + goals + context preview plus a local MCP Inspector connection. Native ChatGPT account and endpoint availability is a separate deployment check.
 
-**Next implementation slice:** knowledge observations with explicit provenance/review status after the December 11 demo. Do not begin until the profile, goal, session, and context-preview demonstration is verified with actual learner-entered sample information.
+**Next implementation slice:** learner review and correction of historical knowledge observations, after verifying the December 11 end-to-end demo. RAG, embeddings, MCP extensions, and agents remain deferred.
 
 ### B. Next-stage RAG and semantic retrieval
 

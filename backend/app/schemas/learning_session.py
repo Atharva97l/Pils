@@ -87,7 +87,7 @@ class LearningSessionRead(BaseModel):
     ended_at: datetime | None
     summary: str | None
     notes: str | None
-    source: Literal["manual", "PILS"]
+    source: Literal["manual", "PILS", "chatgpt"]
     created_at: datetime
     updated_at: datetime
 

@@ -8,9 +8,11 @@ import LearnerProfileWorkspace from './components/LearnerProfileWorkspace'
 import LearningHistoryWorkspace from './components/LearningHistoryWorkspace'
 import ContextPreviewWorkspace from './components/ContextPreviewWorkspace'
 import AssistantWorkspace from './components/AssistantWorkspace'
+import CompanionWorkspace from './components/CompanionWorkspace'
+import CompanionAuthorization from './components/CompanionAuthorization'
 
 type HealthState = 'checking' | 'online' | 'offline'
-type WorkspaceTab = 'profile' | 'goals' | 'history' | 'context' | 'assistant'
+type WorkspaceTab = 'profile' | 'goals' | 'history' | 'context' | 'assistant' | 'companion'
 
 const appName = import.meta.env.VITE_APP_NAME || 'PILS'
 
@@ -35,6 +37,10 @@ function App() {
     const initializeAuth = async () => {
       const callbackUrl = new URL(window.location.href)
       const code = callbackUrl.searchParams.get('code')
+      const returnToCandidate = callbackUrl.searchParams.get('returnTo')
+      const returnTo = returnToCandidate?.startsWith('/') && !returnToCandidate.startsWith('//')
+        ? returnToCandidate
+        : null
       const callbackError = callbackUrl.searchParams.get('error_description')
         ?? callbackUrl.searchParams.get('error')
       const isCallback = callbackUrl.pathname === '/auth/callback'
@@ -55,6 +61,7 @@ function App() {
           if (error) setAuthError(error.message)
           else setSession(data.session)
           setAuthLoading(false)
+          if (!error && returnTo) window.location.replace(returnTo)
         }
         return
       }
@@ -102,7 +109,9 @@ function App() {
     setAuthError(null)
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
+      options: {
+        redirectTo: `${window.location.origin}/auth/callback?returnTo=${encodeURIComponent(`${window.location.pathname}${window.location.search}`)}`,
+      },
     })
     if (error) {
       setAuthError(error.message)
@@ -122,6 +131,14 @@ function App() {
   const metadata = session?.user.user_metadata ?? {}
   const name = String(metadata.full_name ?? metadata.name ?? session?.user.email ?? 'Learner')
   const avatar = typeof metadata.avatar_url === 'string' ? metadata.avatar_url : null
+
+  if (window.location.pathname === '/companion/authorize') {
+    return <CompanionAuthorization
+      accessToken={session?.access_token ?? null}
+      authLoading={authLoading}
+      onSignIn={signInWithGoogle}
+    />
+  }
 
   return (
     <main className="workspace">
@@ -182,7 +199,7 @@ function App() {
       </section>
 
       {session && !authLoading && <nav className="workspace-nav" aria-label="Learning workspace">
-        {([['profile', 'Learner profile'], ['goals', 'Learning goals'], ['history', 'Learning history'], ['context', 'Context preview'], ['assistant', 'AI assistant']] as const).map(([tab, label]) =>
+        {([['profile', 'Learner profile'], ['goals', 'Learning goals'], ['history', 'Learning history'], ['context', 'Context preview'], ['assistant', 'AI assistant'], ['companion', 'Integrations']] as const).map(([tab, label]) =>
           <button key={tab} type="button" className={workspaceTab === tab ? 'active' : ''} aria-current={workspaceTab === tab ? 'page' : undefined} onClick={() => setWorkspaceTab(tab)}>{label}</button>)}
       </nav>}
       {session && !authLoading && workspaceTab === 'profile' && <LearnerProfileWorkspace accessToken={session.access_token} />}
@@ -190,6 +207,7 @@ function App() {
       {session && !authLoading && workspaceTab === 'history' && <LearningHistoryWorkspace accessToken={session.access_token} />}
       {session && !authLoading && workspaceTab === 'context' && <ContextPreviewWorkspace accessToken={session.access_token} />}
       {session && !authLoading && workspaceTab === 'assistant' && <AssistantWorkspace accessToken={session.access_token} />}
+      {session && !authLoading && workspaceTab === 'companion' && <CompanionWorkspace accessToken={session.access_token} />}
 
       <footer><span>Built for the way you learn.</span><span>{appName} <b>·</b> 0.1.0</span></footer>
     </main>

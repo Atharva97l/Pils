@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-ContextSection = Literal["profile", "active_goals", "recent_learning"]
+ContextSection = Literal["profile", "active_goals", "recent_learning", "knowledge_observations"]
 
 
 class ContextRetrieveRequest(BaseModel):
@@ -14,7 +14,7 @@ class ContextRetrieveRequest(BaseModel):
 
     purpose: str | None = Field(default=None, max_length=300)
     sections: list[ContextSection] = Field(
-        default_factory=lambda: ["profile", "active_goals", "recent_learning"], max_length=3
+        default_factory=lambda: ["profile", "active_goals", "recent_learning", "knowledge_observations"], max_length=4
     )
     max_recent_sessions: int = Field(default=5, ge=0, le=10)
 
@@ -40,11 +40,25 @@ class LearningContext(BaseModel):
     started_at: datetime
     summary: str | None
     notes: str | None
-    source: Literal["manual", "PILS"]
+    source: Literal["manual", "PILS", "chatgpt"]
+    recommended_next_steps: list[str] = Field(default_factory=list, max_length=10)
+
+
+class KnowledgeObservationContext(BaseModel):
+    id: UUID
+    topic: str
+    proficiency_level: str
+    confidence: float
+    evidence: str
+    evidence_type: str
+    source: str
+    source_session_id: UUID | None
+    observed_at: datetime
+    created_at: datetime
 
 
 class ContextSource(BaseModel):
-    source_type: Literal["profile", "learning_goal", "learning_session"]
+    source_type: Literal["profile", "learning_goal", "learning_session", "knowledge_observation"]
     source_id: UUID
     observed_at: datetime
 
@@ -62,5 +76,6 @@ class ContextPacket(BaseModel):
     profile: ProfileContext | None
     active_goals: list[GoalContext]
     recent_learning: list[LearningContext]
+    knowledge_observations: list[KnowledgeObservationContext] = Field(default_factory=list)
     sources: list[ContextSource]
     metadata: ContextMetadata

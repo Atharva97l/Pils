@@ -1,6 +1,7 @@
 """Assemble a bounded, provenance-bearing context for one authenticated learner."""
 
 from datetime import datetime, timezone
+import json
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -13,9 +14,11 @@ from app.schemas.context import (
     ContextSource,
     GoalContext,
     LearningContext,
+    KnowledgeObservationContext,
     ProfileContext,
 )
 from app.services import learning_goals, learning_history, learner_profiles
+from app.services import knowledge_observations
 
 MAX_PACKET_CHARACTERS = 16000
 MAX_PROFILE_BACKGROUND = 1000
@@ -44,6 +47,7 @@ def retrieve_context(db: Session, user_id: UUID, request: ContextRetrieveRequest
     profile_data: ProfileContext | None = None
     goals: list[GoalContext] = []
     recent: list[LearningContext] = []
+    observations: list[KnowledgeObservationContext] = []
     sources: list[ContextSource] = []
 
     profile: LearnerProfile | None = None
@@ -80,6 +84,17 @@ def retrieve_context(db: Session, user_id: UUID, request: ContextRetrieveRequest
             db, user_id, limit=request.max_recent_sessions, offset=0
         )
         for item in sessions:
+            next_steps: list[str] = []
+            if item.source == "chatgpt" and item.notes:
+                try:
+                    saved_capture = json.loads(item.notes)
+                except (TypeError, ValueError):
+                    saved_capture = None
+                if isinstance(saved_capture, dict) and isinstance(saved_capture.get("recommended_next_steps"), list):
+                    next_steps = [
+                        step[:200] for step in saved_capture["recommended_next_steps"]
+                        if isinstance(step, str) and step.strip()
+                    ][:10]
             recent.append(LearningContext(
                 id=item.id,
                 title=item.title,
@@ -87,6 +102,7 @@ def retrieve_context(db: Session, user_id: UUID, request: ContextRetrieveRequest
                 summary=_clip(item.summary, MAX_SESSION_SUMMARY, f"session.{item.id}.summary", omitted),
                 notes=_clip(item.notes, MAX_SESSION_NOTES, f"session.{item.id}.notes", omitted),
                 source=item.source,
+                recommended_next_steps=next_steps,
             ))
             sources.append(ContextSource(
                 source_type="learning_session", source_id=item.id, observed_at=item.started_at
@@ -94,12 +110,33 @@ def retrieve_context(db: Session, user_id: UUID, request: ContextRetrieveRequest
         if has_more:
             omitted.append("recent_learning.limit")
 
+    if "knowledge_observations" in sections:
+        for item in knowledge_observations.list_observations(db, user_id, limit=30):
+            observations.append(KnowledgeObservationContext(
+                id=item.id,
+                topic=item.topic,
+                proficiency_level=item.proficiency_level,
+                confidence=item.confidence,
+                evidence=_clip(item.evidence, 500, f"observation.{item.id}.evidence", omitted) or "",
+                evidence_type=item.evidence_type,
+                source=item.source,
+                source_session_id=item.source_session_id,
+                observed_at=item.observed_at,
+                created_at=item.created_at,
+            ))
+            sources.append(ContextSource(
+                source_type="knowledge_observation", source_id=item.id, observed_at=item.observed_at
+            ))
+        if len(observations) == 30:
+            omitted.append("knowledge_observations.limit")
+
     packet = ContextPacket(
         generated_at=datetime.now(timezone.utc),
         purpose=request.purpose.strip() if request.purpose and request.purpose.strip() else None,
         profile=profile_data,
         active_goals=goals,
         recent_learning=recent,
+        knowledge_observations=observations,
         sources=sources,
         metadata=ContextMetadata(session_count=len(recent), goal_count=len(goals), character_count=0, omitted=omitted),
     )
@@ -116,6 +153,10 @@ def retrieve_context(db: Session, user_id: UUID, request: ContextRetrieveRequest
         packet.sources = [s for s in packet.sources if s.source_id != removed.id]
         packet.metadata.omitted.append("active_goals.size_limit")
         packet.metadata.goal_count -= 1
+    while _packet_size(packet) > MAX_PACKET_CHARACTERS and packet.knowledge_observations:
+        removed = packet.knowledge_observations.pop()
+        packet.sources = [s for s in packet.sources if s.source_id != removed.id]
+        packet.metadata.omitted.append("knowledge_observations.size_limit")
     if _packet_size(packet) > MAX_PACKET_CHARACTERS and packet.profile is not None:
         packet.profile.background = _clip(packet.profile.background, 300, "profile.background.size_limit", packet.metadata.omitted)
     packet.metadata.character_count = _packet_size(packet)

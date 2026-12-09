@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     frontend_url: str = "http://localhost:5173"
     backend_url: str = "http://localhost:8001"
     mcp_public_url: str | None = None
+    mcp_path: str = "/mcp"
+    mcp_server_name: str = "PILS Companion"
     cors_origins: str = "http://localhost:5173"
     supabase_url: str | None = None
     supabase_secret_key: str | None = None
