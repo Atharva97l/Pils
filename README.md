@@ -2,40 +2,43 @@
 
 PILS (Personalized Intelligence Learning System) is a modular learning workspace with a FastAPI backend and a React + TypeScript frontend.
 
-## Development
+## Current application
 
-The backend loads settings from the existing `backend/.env`; keep that file private. The frontend uses `frontend/.env.local` for browser-safe settings only. Never place `SUPABASE_SECRET_KEY`, `DATABASE_URL`, or other server credentials in a `VITE_*` variable.
+The frontend uses Supabase Auth with Google OAuth/PKCE and has Learner Profile, Learning Goals, Learning History, and Context Preview workspaces. The FastAPI API verifies the Supabase access token, derives ownership from the token, and uses SQLAlchemy with Psycopg 3 to connect to Supabase PostgreSQL. Context retrieval assembles the saved profile, active goals, and recent learning sessions into a bounded packet with source references. It does not call an LLM.
 
-Start the API from the repository root with `python main.py`, or run `uvicorn app.main:app --app-dir backend --reload --port 8001`. Start the web app from `frontend` with `npm run dev`. The Vite development server proxies `/api/*` to `http://127.0.0.1:8001`.
+## Local startup
 
-The API provides `GET /health` for liveness, `GET /health/db` for a live PostgreSQL query, and `GET /health/services` for configuration presence. API documentation is available at `/docs` while the backend runs.
+1. From the repository root, install backend dependencies and test tools: `uv sync --group dev`.
+2. Start the API in one terminal: `uv run python main.py` (http://127.0.0.1:8001).
+3. In another terminal: `cd frontend`, then `npm install` once and `npm run dev` (http://127.0.0.1:5173).
+4. Sign in using the existing Supabase Google OAuth configuration.
+
+The backend reads `backend/.env`; Vite explicitly reads browser-safe values from `frontend/.env.local`. Keep both private. Never put `DATABASE_URL`, `SUPABASE_SECRET_KEY`, or provider credentials in a `VITE_*` variable. Environment validation reports configuration presence and structural checks without printing secret values: `uv run --directory backend python -m app.core.validate_env`.
 
 ## Database migrations
 
-Alembic is configured in `alembic.ini`, with migration scripts under `backend/migrations`. Add SQLAlchemy models under `backend/app/models`, import their metadata from `backend/app/database/base.py`, then generate and apply migrations with `alembic revision --autogenerate -m "describe change"` and `alembic upgrade head`.
+Alembic is configured in root `alembic.ini`, with scripts under `backend/migrations`. To inspect current migration state use `uv run alembic -c alembic.ini current`; apply additive migrations with `uv run alembic -c alembic.ini upgrade head`; check for schema drift with `uv run alembic -c alembic.ini check`. Review every generated migration before applying it. Migrations must not recreate or drop existing learner data.
 
-## Environment variables
+Current revisions add `learning_goals`, `learner_profiles`, and `learning_sessions`. Supabase owns the referenced `auth.users` table; Alembic excludes it from application migrations.
 
-Existing backend values are read from `backend/.env`. The following existing names are used by the setup:
+## API endpoints
 
-| Variable | Purpose |
-| --- | --- |
-| `DATABASE_URL` | Supabase PostgreSQL connection string used by SQLAlchemy and Alembic. |
-| `SUPABASE_URL` | Supabase project URL. |
-| `SUPABASE_SECRET_KEY` | Server-only key used to initialize the backend Supabase client. |
-| `APP_NAME`, `APP_ENV`, `DEBUG` | Application identity and runtime mode. |
-| `FRONTEND_URL`, `BACKEND_URL`, `CORS_ORIGINS` | Frontend origin, API origin, and comma-separated CORS allowlist. |
-| `GOOGLE_API_KEY` | Existing Google API key. This is not a Google OAuth client ID. |
-| `GROQ_API_KEY` | Existing Groq model credential. |
-| `VECTOR_STORE_PROVIDER` | V0.1 vector store; set to `pgvector` on Supabase. |
-| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS` | Embedding configuration. `all-MiniLM-L6-v2` produces 384-dimensional vectors. |
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health`, `/health/db`, `/health/services` | Liveness and dependency health checks. |
+| GET/POST | `/api/goals` | List or create the authenticated learner's goals. |
+| GET/PATCH/DELETE | `/api/goals/{goal_id}` | Read, update, or remove one owned goal. |
+| GET/PUT/PATCH | `/api/learner/profile` | Read or save the authenticated learner's profile. |
+| GET/POST | `/api/learning/sessions` | Page through or record learning sessions. |
+| GET/PATCH/DELETE | `/api/learning/sessions/{session_id}` | Read, update, or delete one owned session. |
+| POST | `/api/context/retrieve` | Generate a bounded packet from selected learner information. |
 
-Qdrant values from the original environment are retained in the root `.env` as inactive legacy values; the backend no longer loads or uses them. The active V0.1 store is Supabase pgvector.
+All learner endpoints require `Authorization: Bearer <Supabase access token>`. API docs are at `http://127.0.0.1:8001/docs` while the backend is running.
 
-Vite explicitly reads frontend env files from the `frontend` directory. `frontend/.env.local` contains `VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_PUBLISHABLE_KEY`. The publishable key is public and distinct from `SUPABASE_SECRET_KEY`; never copy the server secret into a `VITE_*` variable. Obtain the publishable key from the Supabase project settings before enabling browser auth.
+## Checks
 
-## Google sign-in
+- Backend tests: `uv run --group dev pytest backend/tests -q`.
+- Frontend production build: `cd frontend; npm run build`.
+- Frontend lint: `cd frontend; npm run lint`.
 
-The React client in `frontend/src/lib/supabase.ts` uses Supabase Auth with PKCE, stores sessions in browser local storage, and exchanges the callback code at `/auth/callback`. After a successful OAuth redirect, PILS displays the authenticated Supabase profile and provides sign-out. Add `http://localhost:5173/auth/callback` to the Supabase Auth redirect allowlist and configure the Google provider in the Supabase dashboard. A user is added to Supabase Authentication only after an actual Google sign-in completes.
-
-Google sign-in is not configured by a Google API key alone. To enable it, create an OAuth client in Google Cloud and configure the Google provider in the Supabase project dashboard. Keep the OAuth client secret in the provider configuration; browser code should use Supabase OAuth rather than receive a Google client secret.
+The V0.1 vector-store setting is Supabase pgvector, but embedding generation and semantic retrieval are deferred. Legacy Qdrant names may remain in a private local env file; they are not active application settings. Google sign-in and the Supabase browser client are already configured; do not add provider secrets to frontend configuration.

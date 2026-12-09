@@ -48,7 +48,10 @@ def main() -> int:
         checks.append((f"{key} declaration count", count == 1, str(count)))
 
     checks.append(("GOOGLE_API_KEY name", "GOOGLE_API_KEY" in backend_env and "Google_api_key" not in backend_env, "standardized"))
-    checks.append(("Qdrant inactive in backend env", "QDRANT_URL" not in backend_env and "QDRANT_API_KEY" not in backend_env and not hasattr(settings, "qdrant_url"), "inactive"))
+    # Legacy variables may remain in a user's private env file. Validate the
+    # active application settings rather than requiring credential-file edits.
+    qdrant_active = hasattr(settings, "qdrant_url") or hasattr(settings, "qdrant_api_key")
+    checks.append(("Qdrant inactive in backend settings", not qdrant_active and settings.vector_store_provider == "pgvector", "inactive"))
     checks.append(("pgvector V0.1", settings.vector_store_provider == "pgvector", settings.vector_store_provider))
 
     expected_dimensions = {"sentence-transformers/all-MiniLM-L6-v2": 384}
