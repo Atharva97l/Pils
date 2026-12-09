@@ -7,9 +7,10 @@ import GoalsWorkspace from './components/GoalsWorkspace'
 import LearnerProfileWorkspace from './components/LearnerProfileWorkspace'
 import LearningHistoryWorkspace from './components/LearningHistoryWorkspace'
 import ContextPreviewWorkspace from './components/ContextPreviewWorkspace'
+import AssistantWorkspace from './components/AssistantWorkspace'
 
 type HealthState = 'checking' | 'online' | 'offline'
-type WorkspaceTab = 'profile' | 'goals' | 'history' | 'context'
+type WorkspaceTab = 'profile' | 'goals' | 'history' | 'context' | 'assistant'
 
 const appName = import.meta.env.VITE_APP_NAME || 'PILS'
 
@@ -181,13 +182,14 @@ function App() {
       </section>
 
       {session && !authLoading && <nav className="workspace-nav" aria-label="Learning workspace">
-        {([['profile', 'Learner profile'], ['goals', 'Learning goals'], ['history', 'Learning history'], ['context', 'Context preview']] as const).map(([tab, label]) =>
+        {([['profile', 'Learner profile'], ['goals', 'Learning goals'], ['history', 'Learning history'], ['context', 'Context preview'], ['assistant', 'AI assistant']] as const).map(([tab, label]) =>
           <button key={tab} type="button" className={workspaceTab === tab ? 'active' : ''} aria-current={workspaceTab === tab ? 'page' : undefined} onClick={() => setWorkspaceTab(tab)}>{label}</button>)}
       </nav>}
       {session && !authLoading && workspaceTab === 'profile' && <LearnerProfileWorkspace accessToken={session.access_token} />}
       {session && !authLoading && workspaceTab === 'goals' && <GoalsWorkspace accessToken={session.access_token} />}
       {session && !authLoading && workspaceTab === 'history' && <LearningHistoryWorkspace accessToken={session.access_token} />}
       {session && !authLoading && workspaceTab === 'context' && <ContextPreviewWorkspace accessToken={session.access_token} />}
+      {session && !authLoading && workspaceTab === 'assistant' && <AssistantWorkspace accessToken={session.access_token} />}
 
       <footer><span>Built for the way you learn.</span><span>{appName} <b>·</b> 0.1.0</span></footer>
     </main>

@@ -4,6 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -21,6 +22,10 @@ class Settings(BaseSettings):
     supabase_secret_key: str | None = None
     database_url: str | None = None
     google_api_key: str | None = None
+    groq_api_key: SecretStr | None = None
+    default_llm_provider: str = "groq"
+    default_llm_model: str | None = None
+    llm_request_timeout: float = Field(default=45.0, gt=0, le=180)
     embedding_provider: str = "sentence-transformers"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     embedding_dimensions: int = 384

@@ -8,6 +8,7 @@ from app.api.goals import router as goals_router
 from app.api.learner import router as learner_router
 from app.api.learning import router as learning_router
 from app.api.context import router as context_router
+from app.api.assistant import router as assistant_router
 from app.core.config import settings
 
 
@@ -31,6 +32,7 @@ def create_app() -> FastAPI:
     application.include_router(learner_router)
     application.include_router(learning_router)
     application.include_router(context_router)
+    application.include_router(assistant_router)
     return application
 
 

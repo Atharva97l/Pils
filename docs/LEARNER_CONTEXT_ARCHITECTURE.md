@@ -1,6 +1,6 @@
 # PILS Learner Context Engine
 
-**Status:** Architecture proposal with V0.1 core implemented (updated December 9, 2026)
+**Status:** Architecture proposal with V0.1 learner context and Groq study assistant implemented (updated December 9, 2026)
 **Demo target:** December 11, 2026
 **Scope:** Architecture only; no application or database changes are made by this document.
 
@@ -12,14 +12,14 @@ PILS already has the foundations this design should extend:
 - **Goals:** `learning_goals` is an existing, migrated, user-owned table. Its route, Pydantic schemas, and service are in `backend/app/api/goals.py`, `backend/app/schemas/learning_goal.py`, and `backend/app/services/learning_goals.py`. Context retrieval should query this table rather than copy goals into a new table.
 - **Persistence:** SQLAlchemy models share `Base`; migrations live under `backend/migrations`. `auth.users` is Supabase-managed and represented in SQLAlchemy metadata only to resolve the foreign key; Alembic excludes that external table.
 - **Application shape:** FastAPI routers call service functions, which use SQLAlchemy sessions. The React app calls the API with the active Supabase access token.
-- **Implemented in V0.1:** Learner Profiles (`backend/app/api/learner.py` and `backend/app/services/learner_profiles.py`), Learning Goals (`backend/app/api/goals.py`), Learning History (`backend/app/api/learning.py` and `backend/app/services/learning_history.py`), and bounded context retrieval (`backend/app/api/context.py` and `backend/app/services/context.py`). These use verified Supabase JWT identity and owner-scoped SQLAlchemy queries. The React app includes Profile, Goals, History, and Context Preview workspaces.
-- **Still proposed/deferred:** Knowledge observations and review, RAG ingestion, embedding generation and semantic retrieval, provider adapters, agents, workflows, scheduling, and MCP. Groq and pgvector are dependencies/settings, not active LLM/vector retrieval integrations. pgvector is enabled in PostgreSQL but the current application has no embedding table or semantic search path.
+- **Implemented in V0.1:** Learner Profiles (`backend/app/api/learner.py` and `backend/app/services/learner_profiles.py`), Learning Goals (`backend/app/api/goals.py`), Learning History (`backend/app/api/learning.py` and `backend/app/services/learning_history.py`), bounded context retrieval (`backend/app/api/context.py` and `backend/app/services/context.py`), and a context-aware study assistant (`backend/app/api/assistant.py` and `backend/app/services/assistant.py`). These use verified Supabase JWT identity and owner-scoped SQLAlchemy queries. The React app includes Profile, Goals, History, Context Preview, and Assistant workspaces.
+- **Still proposed/deferred:** Knowledge observations and review, RAG ingestion, embedding generation and semantic retrieval, additional provider adapters, agents, workflows, scheduling, and MCP. Groq is the active LLM provider; pgvector is enabled but there is no embedding table or semantic search path.
 
 The design below retains this modular shape. It does not add an agent framework, a second identity system, or a second goals store.
 
 ## 2. Architecture
 
-Use a small **Learner Context Service** as the shared domain boundary. API routes, a future MCP server, and scheduled jobs call the same profile, history, observation, and retrieval services. Provider adapters receive a bounded context packet; they do not query SQLAlchemy models directly.
+Use a small **Learner Context Service** as the shared domain boundary. The Assistant service obtains one bounded packet from the existing ContextService and sends it to a provider through the provider-neutral `LLMProvider` protocol (`backend/app/llm/protocol.py`). The Groq adapter is in `backend/app/llm/groq_provider.py`; selection and credential checks are in `backend/app/llm/factory.py`. Future MCP tools and scheduled jobs should call the same domain services. Provider adapters do not query SQLAlchemy models directly.
 
 ```mermaid
 flowchart LR
@@ -27,9 +27,13 @@ flowchart LR
     API --> Auth[ Verify access token and derive user UUID ]
     Auth --> Routes[ Profile, goals, learning, context routes ]
     Routes --> Services[ Domain services and context assembler ]
+    Routes --> Assistant[ AssistantService ]
+    Assistant -->|ContextService once per request| Services
     Services --> DB[(Supabase PostgreSQL: profiles, goals, sessions, observations)]
     Services -. Stage B: scoped semantic search .-> Vector[(pgvector context embeddings)]
     Services --> Packet[ Bounded ContextPacket with provenance ]
+    Assistant --> Groq[ Groq adapter ]
+    Groq --> Model[ Configured Groq chat model ]
     Packet --> Providers[ LLM provider adapters ]
     Providers --> Host[ Host models: ChatGPT, Gemini, others ]
     Providers --> Standalone[ PILS background agents ]

@@ -52,6 +52,10 @@ def main() -> int:
     # active application settings rather than requiring credential-file edits.
     qdrant_active = hasattr(settings, "qdrant_url") or hasattr(settings, "qdrant_api_key")
     checks.append(("Qdrant inactive in backend settings", not qdrant_active and settings.vector_store_provider == "pgvector", "inactive"))
+    checks.append(("LLM provider", settings.default_llm_provider.strip().lower() == "groq", "groq"))
+    checks.append(("GROQ_API_KEY", bool(settings.groq_api_key and settings.groq_api_key.get_secret_value()), "configured" if settings.groq_api_key else "missing"))
+    checks.append(("DEFAULT_LLM_MODEL", bool(settings.default_llm_model and settings.default_llm_model.strip()), "configured" if settings.default_llm_model else "missing"))
+    checks.append(("LLM_REQUEST_TIMEOUT", settings.llm_request_timeout > 0, "configured"))
     checks.append(("pgvector V0.1", settings.vector_store_provider == "pgvector", settings.vector_store_provider))
 
     expected_dimensions = {"sentence-transformers/all-MiniLM-L6-v2": 384}
