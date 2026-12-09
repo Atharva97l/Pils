@@ -36,7 +36,7 @@ from app.models.companion_oauth import (
 ACCESS_TOKEN_SECONDS = 3600
 REFRESH_TOKEN_SECONDS = 60 * 60 * 24 * 30
 AUTH_CODE_SECONDS = 300
-OAUTH_SCOPES = ["pils:context:read", "pils:learning:write"]
+OAUTH_SCOPES = ["pils:context:read", "pils:learning:write", "offline_access"]
 
 
 def _hash(value: str) -> str:

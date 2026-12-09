@@ -92,6 +92,7 @@ class CompanionIntegrationTests(unittest.TestCase):
         metadata_json = metadata.json()
         self.assertIn("S256", metadata_json["code_challenge_methods_supported"])
         self.assertEqual(metadata_json["token_endpoint_auth_methods_supported"], ["none"])
+        self.assertIn("offline_access", metadata_json["scopes_supported"])
         resource = self.client.get("/.well-known/oauth-protected-resource/mcp")
         self.assertEqual(resource.status_code, 200, resource.text)
         unauthenticated_mcp = self.client.post("/mcp", json={})
