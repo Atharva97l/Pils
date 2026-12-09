@@ -201,7 +201,9 @@ def build_mcp_asgi_app():
                 "token_endpoint": f"{issuer}/token",
                 "registration_endpoint": f"{issuer}/register",
                 "revocation_endpoint": f"{issuer}/revoke",
-                "authorization_response_iss_parameter_supported": False,
+                # OpenAI-hosted OAuth clients validate RFC 9207 issuer
+                # identification on every authorization redirect.
+                "authorization_response_iss_parameter_supported": True,
                 "response_types_supported": ["code"],
                 "grant_types_supported": ["authorization_code", "refresh_token"],
                 "token_endpoint_auth_methods_supported": ["none"],

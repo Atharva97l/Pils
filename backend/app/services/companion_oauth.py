@@ -324,7 +324,7 @@ def approve_authorization(db: Session, request_id: UUID, user_id: UUID) -> str:
     db.commit()
     parsed = urlsplit(consumed.redirect_uri)
     query = parsed.query
-    additions = {"code": code}
+    additions = {"code": code, "iss": oauth_issuer()}
     if row.state is not None:
         additions["state"] = row.state
     encoded = urlencode(additions)
@@ -348,7 +348,11 @@ def deny_authorization(db: Session, request_id: UUID) -> str:
         raise HTTPException(status_code=404, detail="This authorization request has expired")
     db.commit()
     parsed = urlsplit(consumed.redirect_uri)
-    additions = {"error": "access_denied", "error_description": "The learner declined PILS Companion access"}
+    additions = {
+        "error": "access_denied",
+        "error_description": "The learner declined PILS Companion access",
+        "iss": oauth_issuer(),
+    }
     if consumed.state is not None:
         additions["state"] = consumed.state
     encoded = urlencode(additions)

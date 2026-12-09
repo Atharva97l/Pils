@@ -93,6 +93,7 @@ class CompanionIntegrationTests(unittest.TestCase):
         self.assertIn("S256", metadata_json["code_challenge_methods_supported"])
         self.assertEqual(metadata_json["token_endpoint_auth_methods_supported"], ["none"])
         self.assertIn("offline_access", metadata_json["scopes_supported"])
+        self.assertTrue(metadata_json["authorization_response_iss_parameter_supported"])
         resource = self.client.get("/.well-known/oauth-protected-resource/mcp")
         self.assertEqual(resource.status_code, 200, resource.text)
         unauthenticated_mcp = self.client.post("/mcp", json={})
@@ -136,6 +137,7 @@ class CompanionIntegrationTests(unittest.TestCase):
         callback = urlsplit(approved.json()["redirect_url"])
         code = parse_qs(callback.query)["code"][0]
         self.assertEqual(parse_qs(callback.query)["state"], ["test-state"])
+        self.assertEqual(parse_qs(callback.query)["iss"], [companion_oauth.oauth_issuer()])
         token_response = self.client.post("/token", data={
             "grant_type": "authorization_code",
             "client_id": client_id,
