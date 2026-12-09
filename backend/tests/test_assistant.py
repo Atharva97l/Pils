@@ -157,6 +157,53 @@ class AssistantServiceTests(unittest.TestCase):
         ])
         self.assertEqual(result.context_metadata.session_count, 1)
 
+    def test_different_learner_packets_produce_different_provider_inputs(self) -> None:
+        first_id, second_id = uuid4(), uuid4()
+        first_packet = make_packet(first_id, background="beginner, new to Python")
+        first_packet.active_goals[0].title = "Understand machine learning"
+        first_packet.recent_learning[0].title = "Probability basics"
+        second_packet = make_packet(second_id, background="intermediate Python developer")
+        second_packet.profile.experience_level = "intermediate"
+        second_packet.active_goals[0].title = "Explore cybersecurity"
+        second_packet.recent_learning[0].title = "Cryptography principles"
+
+        class CapturingProvider:
+            provider_name = "test-provider"
+
+            def __init__(self):
+                self.payloads = []
+
+            def complete(self, messages, config):
+                self.payloads.append(json.loads(messages[1].content))
+                return LLMCompletion(text="Here is a study suggestion.", model="test-model")
+
+        provider = CapturingProvider()
+        with patch(
+            "app.services.assistant.retrieve_context", side_effect=[first_packet, second_packet]
+        ), patch("app.services.assistant.get_llm_provider", return_value=provider):
+            assistant_service.respond(None, first_id, AssistantRequest(question="Create my next study session"))
+            assistant_service.respond(None, second_id, AssistantRequest(question="Create my next study session"))
+
+        first_context = provider.payloads[0]["learner_context"]
+        second_context = provider.payloads[1]["learner_context"]
+        self.assertEqual(provider.payloads[0]["question"], provider.payloads[1]["question"])
+        self.assertNotEqual(first_context["profile"], second_context["profile"])
+        self.assertNotEqual(first_context["active_goals"], second_context["active_goals"])
+        self.assertNotEqual(first_context["recent_learning"], second_context["recent_learning"])
+
+    def test_assistant_output_is_bounded(self) -> None:
+        user_id = uuid4()
+        long_response = "A" * 13000
+        provider = SimpleNamespace(
+            provider_name="test-provider",
+            complete=lambda messages, config: LLMCompletion(text=long_response, model="test-model"),
+        )
+        with patch("app.services.assistant.retrieve_context", return_value=make_packet(user_id)), \
+             patch("app.services.assistant.get_llm_provider", return_value=provider):
+            result = assistant_service.respond(None, user_id, AssistantRequest(question="Explain this"))
+        self.assertEqual(len(result.answer), 12000)
+        self.assertTrue(result.answer.endswith("…"))
+
 
 class AssistantApiTests(unittest.TestCase):
     def setUp(self) -> None:
